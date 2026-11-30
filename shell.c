@@ -3,14 +3,29 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <limits.h>
 
 
 int main(void) {
     char line[1024];
     char *args[64];
-
+    char cwd[PATH_MAX];
+    
     while (1) {
-        printf("> ");
+        const char *path = getcwd(cwd, sizeof(cwd));
+        if (path == NULL) {
+            path = "?";
+        } else {
+            int j = strlen(cwd) - 1;
+            while (cwd[j] != '/') {
+                j--;
+            }
+            path = &cwd[j + 1];
+            if (path[0] == '\0') {
+                path = cwd;
+            }
+        }
+        printf("%s > ", path);
         fflush(stdout);
 
         if (fgets(line, sizeof line, stdin) == NULL) {
@@ -45,6 +60,21 @@ int main(void) {
         }
 
         if (argc == 0) {
+            continue;
+        }
+
+        if (strcmp(args[0], "exit") == 0) {
+            break;
+        }
+
+        if (strcmp(args[0], "cd") == 0) {
+            const char *dir = args[1];
+            if (dir == NULL) {
+                dir = getenv("HOME");
+            }
+            if (chdir(dir) != 0) {
+                perror("cd");
+            }
             continue;
         }
 
