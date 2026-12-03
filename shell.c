@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include <limits.h>
+#include <fcntl.h>
 
 
 int main(void) {
@@ -78,6 +79,23 @@ int main(void) {
             continue;
         }
 
+        int redirect = 0;
+        char *outfile = NULL;
+
+        for (int k = 0; k < argc; k++) {
+            if (strcmp(args[k], ">") == 0) {
+                redirect = 1;
+                outfile = args[k + 1];
+                args[k] = NULL;
+                break;
+            }
+        }
+
+        if (redirect && (outfile == NULL || args[0] == NULL)) {
+            fprintf(stderr, "syntax error near >\n");
+            continue;
+        }
+
         pid_t pid = fork();
 
         if (pid < 0) {
@@ -86,6 +104,16 @@ int main(void) {
         }
 
         if (pid == 0) {
+            if (outfile != NULL) {
+                int fd = open(outfile, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                if (fd < 0) {
+                    perror(outfile);
+                    exit(1);
+                }
+                dup2(fd, STDOUT_FILENO);
+                close(fd);
+            }
+            
             // Child
             execvp(args[0], args);
             perror(args[0]);
