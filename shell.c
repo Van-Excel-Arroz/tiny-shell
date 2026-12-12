@@ -79,20 +79,37 @@ int main(void) {
             continue;
         }
 
-        int redirect = 0;
         char *outfile = NULL;
+        char *infile = NULL;
+        int append = 0;
+        int syntax_error = 0;
+        int new_argc = 0;
 
         for (int k = 0; k < argc; k++) {
-            if (strcmp(args[k], ">") == 0) {
-                redirect = 1;
+            if (strcmp(args[k], ">") == 0 || strcmp(args[k], ">>") == 0) {
+                if (k + 1 >= argc) {
+                    syntax_error = 1;
+                    break;
+                }
                 outfile = args[k + 1];
-                args[k] = NULL;
-                break;
+                append = (strcmp(args[k], ">>") == 0);
+                k++;
+            } else if (strcmp(args[k], "<") == 0) {
+                if (k + 1 >= argc) {
+                    syntax_error = 1;
+                    break;
+                }
+                infile = args[k + 1];
+                k++;
+            } else {
+                args[new_argc] = args[k];
+                new_argc++;
             }
         }
+        args[new_argc] = NULL;
 
-        if (redirect && (outfile == NULL || args[0] == NULL)) {
-            fprintf(stderr, "syntax error near >\n");
+        if (syntax_error || new_argc == 0) {
+            fprintf(stderr, "syntax error near redirection\n");
             continue;
         }
 
@@ -104,8 +121,18 @@ int main(void) {
         }
 
         if (pid == 0) {
+            if (infile != NULL) {
+                int fd = open(infile, O_RDONLY);
+                if (fd < 0) {
+                    perror(infile);
+                    exit(1);
+                }
+                dup2(fd, STDIN_FILENO);
+                close(fd);
+            }
+
             if (outfile != NULL) {
-                int fd = open(outfile, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                int fd = open(outfile, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0644);
                 if (fd < 0) {
                     perror(outfile);
                     exit(1);
