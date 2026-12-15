@@ -5,12 +5,13 @@
 #include <sys/wait.h>
 #include <limits.h>
 #include <fcntl.h>
-
+#include <signal.h>
 
 int main(void) {
     char line[1024];
     char *args[64];
     char cwd[PATH_MAX];
+    signal(SIGINT, SIG_IGN);
     
     while (1) {
         const char *path = getcwd(cwd, sizeof(cwd));
@@ -121,6 +122,8 @@ int main(void) {
         }
 
         if (pid == 0) {
+            signal(SIGINT, SIG_DFL);
+
             if (infile != NULL) {
                 int fd = open(infile, O_RDONLY);
                 if (fd < 0) {
@@ -150,6 +153,9 @@ int main(void) {
         // Parent
         int status;
         waitpid(pid, &status, 0);
+        if (WIFSIGNALED(status)) {
+            printf("\n");
+        }
     }
 
     return 0;
