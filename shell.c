@@ -151,6 +151,17 @@ int main(void) {
                 close(pipefd[0]);
                 close(pipefd[1]);
                 signal(SIGINT, SIG_DFL);
+
+                if (infile != NULL) {
+                    int fd = open(infile, O_RDONLY);
+                    if (fd < 0) {
+                        perror(infile);
+                        exit(1);
+                    }
+                    dup2(fd, STDIN_FILENO);
+                    close(fd);
+                }
+                
                 execvp(left_args[0], left_args);
                 perror(left_args[0]);
                 exit(1);
@@ -169,6 +180,17 @@ int main(void) {
                 close(pipefd[0]);
                 close(pipefd[1]);
                 signal(SIGINT, SIG_DFL);
+
+                if (outfile != NULL) {
+                    int fd = open(outfile, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0644);
+                    if (fd < 0) {
+                        perror(outfile);
+                        exit(1);
+                    }
+                    dup2(fd, STDOUT_FILENO);
+                    close(fd);
+                }
+                
                 execvp(right_args[0], right_args);
                 perror(right_args[0]);
                 exit(1);
