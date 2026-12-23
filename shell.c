@@ -130,76 +130,69 @@ void apply_redirection(const char *infile, const char *outfile, int append) {
 
 int run_pipe(char **args, int new_argc, const char *infile, const char *outfile,
              int append) {
-  int pipe_index = -1;
-  for (int k = 0; k < new_argc; k++) {
-    if (strcmp(args[k], "|") == 0) {
-      pipe_index = k;
-      break;
+  char **cmd[64];
+  cmd[0] = &args[0];
+  int num_cmds = 1;
+
+  for (int i = 1; i < new_argc; i++) {
+    if (strcmp(args[i], "|") == 0) {
+      args[i] = NULL;
+      cmd[num_cmds++] = &args[i + 1];
     }
   }
 
-  if (pipe_index != -1) {
-    args[pipe_index] = NULL;
-    char **left_args = args;
-    char **right_args = &args[pipe_index + 1];
+  if (num_cmds <= 1)
+    return 0;
 
-    if (left_args[0] == NULL || right_args[0] == NULL) {
+  pid_t pids[64];
+  int prev_read = -1;
+
+  for (int j = 0; j < num_cmds; j++) {
+    if (cmd[j][0] == NULL) {
       fprintf(stderr, "syntax error near |.\n");
       return 1;
     }
 
-    int pipefd[2];
-    if (pipe(pipefd) < 0) {
+    int fd[2] = {-1, -1};
+    int last = (j == num_cmds - 1);
+
+    if (!last && pipe(fd) < 0) {
       perror("pipe");
-      return 1;
+      break;
     }
 
-    pid_t pid1 = fork();
-    if (pid1 < 0) {
-      perror("fork");
-      close(pipefd[0]);
-      close(pipefd[1]);
-      return 1;
-    }
+    pids[j] = fork();
 
-    if (pid1 == 0) {
-      dup2(pipefd[1], STDOUT_FILENO);
-      close(pipefd[0]);
-      close(pipefd[1]);
+    if (pids[j] == 0) {
       signal(SIGINT, SIG_DFL);
-      apply_redirection(infile, NULL, 0);
-      execvp(left_args[0], left_args);
-      perror(left_args[0]);
+      if (prev_read != -1) {
+        dup2(prev_read, STDIN_FILENO);
+        close(prev_read);
+      }
+      if (!last) {
+        dup2(fd[1], STDOUT_FILENO);
+        close(fd[0]);
+        close(fd[1]);
+      }
+      apply_redirection(j == 0 ? infile : NULL, last ? outfile : NULL, append);
+      execvp(cmd[j][0], cmd[j]);
+      perror(cmd[j][0]);
       exit(1);
     }
 
-    pid_t pid2 = fork();
-    if (pid2 < 0) {
-      perror("fork");
-      close(pipefd[0]);
-      close(pipefd[1]);
-      return 1;
-    }
+    if (prev_read != -1)
+      close(prev_read);
 
-    if (pid2 == 0) {
-      dup2(pipefd[0], STDIN_FILENO);
-      close(pipefd[0]);
-      close(pipefd[1]);
-      signal(SIGINT, SIG_DFL);
-      apply_redirection(NULL, outfile, append);
-      execvp(right_args[0], right_args);
-      perror(right_args[0]);
-      exit(1);
+    if (!last) {
+      close(fd[1]);
+      prev_read = fd[0];
     }
-    close(pipefd[0]);
-    close(pipefd[1]);
-
-    int status;
-    waitpid(pid1, &status, 0);
-    waitpid(pid2, &status, 0);
-    return 1;
   }
-  return 0;
+
+  for (int k = 0; k < num_cmds; k++)
+    waitpid(pids[k], NULL, 0);
+
+  return 1;
 }
 
 void run_single(char **args, const char *infile, const char *outfile,
