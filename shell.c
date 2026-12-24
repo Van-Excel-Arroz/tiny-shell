@@ -129,7 +129,7 @@ void apply_redirection(const char *infile, const char *outfile, int append) {
 }
 
 int run_pipe(char **args, int new_argc, const char *infile, const char *outfile,
-             int append) {
+             int append, int background) {
   char **cmd[64];
   cmd[0] = &args[0];
   int num_cmds = 1;
@@ -164,7 +164,8 @@ int run_pipe(char **args, int new_argc, const char *infile, const char *outfile,
     pids[j] = fork();
 
     if (pids[j] == 0) {
-      signal(SIGINT, SIG_DFL);
+      if (!background)
+        signal(SIGINT, SIG_DFL);
       if (prev_read != -1) {
         dup2(prev_read, STDIN_FILENO);
         close(prev_read);
@@ -189,14 +190,18 @@ int run_pipe(char **args, int new_argc, const char *infile, const char *outfile,
     }
   }
 
-  for (int k = 0; k < num_cmds; k++)
-    waitpid(pids[k], NULL, 0);
+  if (background) {
+    printf("[bg] %d\n", pids[num_cmds - 1]);
+  } else {
+    for (int k = 0; k < num_cmds; k++)
+      waitpid(pids[k], NULL, 0);
+  }
 
   return 1;
 }
 
 void run_single(char **args, const char *infile, const char *outfile,
-                int append) {
+                int append, int background) {
   pid_t pid = fork();
 
   if (pid < 0) {
@@ -205,17 +210,31 @@ void run_single(char **args, const char *infile, const char *outfile,
   }
 
   if (pid == 0) {
-    signal(SIGINT, SIG_DFL);
+    if (!background)
+      signal(SIGINT, SIG_DFL);
     apply_redirection(infile, outfile, append);
     execvp(args[0], args);
     perror(args[0]);
     exit(1);
   }
 
+  if (background) {
+    printf("[bg] %d\n", pid);
+  } else {
+    int status;
+    waitpid(pid, &status, 0);
+
+    if (WIFSIGNALED(status))
+      printf("\n");
+  }
+}
+
+void reap_background(void) {
   int status;
-  waitpid(pid, &status, 0);
-  if (WIFSIGNALED(status)) {
-    printf("\n");
+  pid_t pid;
+
+  while ((pid = waitpid(-1, &status, WNOHANG)) > 0) {
+    printf("[done] %d\n", pid);
   }
 }
 
@@ -225,6 +244,7 @@ int main(void) {
   signal(SIGINT, SIG_IGN);
 
   while (1) {
+    reap_background();
     print_prompt();
     if (fgets(line, sizeof line, stdin) == NULL) {
       break;
@@ -237,6 +257,18 @@ int main(void) {
 
     if (argc == 0)
       continue;
+
+    int background = 0;
+
+    if (strcmp(args[argc - 1], "&") == 0) {
+      background = 1;
+      args[--argc] = NULL;
+
+      if (argc == 0) {
+        fprintf(stderr, "syntax error near &.\n");
+        continue;
+      }
+    }
 
     int builtin = handle_builtin(args);
     if (builtin == -1)
@@ -252,8 +284,8 @@ int main(void) {
     if (new_argc == -1)
       continue;
 
-    if (!run_pipe(args, new_argc, infile, outfile, append)) {
-      run_single(args, infile, outfile, append);
+    if (!run_pipe(args, new_argc, infile, outfile, append, background)) {
+      run_single(args, infile, outfile, append, background);
     }
   }
   return 0;
