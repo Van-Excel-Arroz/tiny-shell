@@ -26,28 +26,63 @@ void print_prompt(void) {
   fflush(stdout);
 }
 
-int parse_args(char *line, char **args, int max_args) {
+int parse_args(char *line, char *buf, int buf_size, char **args, int max_args) {
   line[strcspn(line, "\n")] = '\0';
   int argc = 0;
   int i = 0;
+  int b = 0;
 
   while (line[i] != '\0' && argc < max_args) {
-    while (line[i] == ' ' || line[i] == '\t') {
-      line[i] = '\0';
+    while (line[i] == ' ' || line[i] == '\t')
       i++;
-    }
 
-    if (line[i] == '\0') {
+    if (line[i] == '\0')
       break;
+
+    args[argc++] = &buf[b];
+
+    if (strchr("|<>&", line[i])) {
+      if (b >= buf_size - 1)
+        return -1;
+
+      char op = line[i++];
+      buf[b++] = op;
+
+      if (op == '>' && line[i] == '>') {
+        if (b >= buf_size - 1)
+          return -1;
+        buf[b++] = line[i++];
+      }
+    } else {
+      while (line[i] != '\0' && !strchr(" \t|<>&", line[i])) {
+        if (line[i] == '"' || line[i] == '\'') {
+          char quote = line[i++];
+
+          while (line[i] != '\0' && line[i] != quote) {
+            if (b >= buf_size - 1)
+              return -1;
+            buf[b++] = line[i++];
+          }
+
+          if (line[i] == '\0') {
+            fprintf(stderr, "unclosed quote\n");
+            return -1;
+          }
+
+          i++;
+          continue;
+        }
+
+        if (b >= buf_size - 1)
+          return -1;
+
+        buf[b++] = line[i++];
+      }
     }
 
-    args[argc] = &line[i];
-    argc++;
-
-    while (line[i] != ' ' && line[i] != '\t' && line[i] != '\0') {
-      i++;
-    }
+    buf[b++] = '\0';
   }
+
   args[argc] = NULL;
   return argc;
 }
@@ -240,6 +275,7 @@ void reap_background(void) {
 
 int main(void) {
   char line[1024];
+  char token_buf[2048];
   char *args[64];
   signal(SIGINT, SIG_IGN);
 
@@ -249,13 +285,13 @@ int main(void) {
     if (fgets(line, sizeof line, stdin) == NULL) {
       break;
     }
-    int argc = parse_args(line, args, 63);
+    int argc = parse_args(line, token_buf, sizeof(token_buf), args, 63);
 
     for (int j = 0; j < argc; j++) {
       printf("args[%d] = [%s]\n", j, args[j]);
     }
 
-    if (argc == 0)
+    if (argc <= 0)
       continue;
 
     int background = 0;
