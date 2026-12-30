@@ -328,10 +328,6 @@ int main(void) {
 
     int argc = parse_args(line, token_buf, sizeof(token_buf), args, 63);
 
-    for (int j = 0; j < argc; j++) {
-      printf("args[%d] = [%s]\n", j, args[j]);
-    }
-
     if (argc <= 0)
       continue;
 
