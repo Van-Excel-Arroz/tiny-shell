@@ -27,7 +27,6 @@ void print_prompt(void) {
 }
 
 int parse_args(char *line, char *buf, int buf_size, char **args, int max_args) {
-  line[strcspn(line, "\n")] = '\0';
   int argc = 0;
   int i = 0;
   int b = 0;
@@ -87,7 +86,7 @@ int parse_args(char *line, char *buf, int buf_size, char **args, int max_args) {
   return argc;
 }
 
-int handle_builtin(char **args) {
+int handle_builtin(char **args, char history[][1024], int *history_c) {
   if (strcmp(args[0], "exit") == 0) {
     return -1;
   }
@@ -99,6 +98,21 @@ int handle_builtin(char **args) {
     }
     if (chdir(dir) != 0) {
       perror("cd");
+    }
+    return 0;
+  }
+
+  if (strcmp(args[0], "history") == 0) {
+    if (args[1] != NULL && strcmp(args[1], "-c") == 0) {
+      *history_c = 0;
+    } else {
+      int count = *history_c >= 10 ? 10 : *history_c;
+      int start = *history_c >= 10 ? *history_c % 10 : 0;
+
+      for (int i = 0; i < count; i++) {
+        int index = (start + i) % 10;
+        printf("%d %s\n", i + 1, history[index]);
+      }
     }
     return 0;
   }
@@ -277,6 +291,8 @@ int main(void) {
   char line[1024];
   char token_buf[2048];
   char *args[64];
+  char history[10][1024];
+  int history_c = 0;
   signal(SIGINT, SIG_IGN);
 
   while (1) {
@@ -285,6 +301,31 @@ int main(void) {
     if (fgets(line, sizeof line, stdin) == NULL) {
       break;
     }
+    line[strcspn(line, "\n")] = '\0';
+
+    if (strcmp(line, "!!") == 0) {
+      if (history_c == 0) {
+        fprintf(stderr, "syntax error near !!.\n");
+        continue;
+      }
+      char *prev_cmd = history[(history_c - 1) % 10];
+      strcpy(line, prev_cmd);
+    }
+
+    if (line[0] == '!') {
+      const char *buf = line + 1;
+      char *endptr = NULL;
+      long num = strtol(buf, &endptr, 10);
+
+      if (num <= 0 || num > 10 || num > history_c || *endptr != '\0') {
+        fprintf(stderr, "syntax error near !.\n");
+        continue;
+      }
+      int start = history_c >= 10 ? history_c % 10 : 0;
+      int index = (start + (num - 1)) % 10;
+      strcpy(line, history[index]);
+    }
+
     int argc = parse_args(line, token_buf, sizeof(token_buf), args, 63);
 
     for (int j = 0; j < argc; j++) {
@@ -293,6 +334,8 @@ int main(void) {
 
     if (argc <= 0)
       continue;
+
+    strcpy(history[(history_c++) % 10], line);
 
     int background = 0;
 
@@ -306,7 +349,7 @@ int main(void) {
       }
     }
 
-    int builtin = handle_builtin(args);
+    int builtin = handle_builtin(args, history, &history_c);
     if (builtin == -1)
       break;
     if (builtin == 0)
